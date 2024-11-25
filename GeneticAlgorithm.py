@@ -4,58 +4,34 @@ from numpy.random import choice, uniform
 class GeneticAlgorithm():
     """Class for a Genetic Algorithm and all its functionalities"""
     
-    def __init__(self, problem, budget, dimension):
+    def __init__(self, problem, budget,population_size, selection_prop, crossover_rate, n_crossover, mutation_rate):
         """Initialize all fixed parameters for the created GA"""
         # Fixed Parameters
         self.problem = problem  # Problem to solve
         self.budget = budget    # The fixed budget, maximum number of evaluations of a individual
-        self.dim = dimension    # Dimension of bit strings
+        self.dim = problem.meta_data.n_variables    # Dimension of bit strings
         self.cache = {}         # Cache dictionary that keeps track of fitness scores of already evaluated genomes
         self.cached = 0         # Integer that keeps count of the consecutive times the evaluation used the cache 
-        self.params = False     # Boolean that is False if parameters are not set and True otherwise
+        self.params = {'population_size': population_size, 'selection_proportion': selection_prop, 
+                       'crossover_rate': crossover_rate, 'n_crossover': n_crossover, 'mutation_rate': mutation_rate}
         self.best_fitness = 0   # Keep track of the best fitness off all generations
         self.best_genome = None # Keep track of the genome with the best fitness off all generations
-        
-    def setparameters(self, size, S, Pc, N, Pm):
-        """Function to set all the tuneable parameters"""
-        # Tuneable parameters
-        self.pop_size = size    # Size of the genome population
-        self.S = S              # If proportional selections should be used instead of random selection
-        self.Pc = Pc            # The propability of doing crossover of two genomes, if 0 don't use crossover
-        self.N = N              # The number of slices for n-crossover, if 0 use uniform crossover
-        self.Pm = Pm            # The propability of doing mutation on a bit of a genome, if 0 don't use mutation
-        
-        # Checker for tuneable parameters
-        self.__error_checker()
-        
-        # Parameters are set
-        self.params = True
-        
-    def __error_checker(self) -> None:
-        """Function to check if the values for the parameters are correctly set, to prevent errors"""
-        if self.pop_size % 2 == 1:
-            raise ValueError(f"The given population size is uneven! -> Choose an even number for the population size")
+        if self.params['population_size'] % 2 != 0:
+            raise ValueError("Population size must be an even number.")
 
-        if self.S not in ['random selection', 'roulette wheel']:
-            raise ValueError(f"This value of S is not possible! -> Choose a S of 'random selection' or 'roulette wheel'")
+        if self.params['selection_proportion'] not in {'random selection', 'roulette wheel'}:
+            raise ValueError("Selection proportion must be 'random selection' or 'roulette wheel'.")
 
-        if self.Pc < 0:
-            raise ValueError(f"The value for pc can not be negative! -> Choose a pc between 0 and 1")
-        elif self.Pc > 1:
-            raise ValueError(f"The value for pc is to big! -> Choose a pc between 0 and 1")
-        
-        if self.N == None:
-            pass
-        elif self.N > self.dim-1:
-            raise ValueError(f"Not enough dimension to have n splits! -> Number of dimension: {self.dim}")
-        elif self.N < 0:
-            raise ValueError(f"A negative number of splits is not possible!")
+        if not (0 <= self.params['crossover_rate'] <= 1):
+            raise ValueError("Crossover rate must be between 0 and 1 (inclusive).")
 
-        if self.Pm < 0:
-            raise ValueError(f"The value for pm can not be negative! -> Choose a pm between 0 and 1")
-        elif self.Pm > 1:
-            raise ValueError(f"The value for pm is to big! -> Choose a pm between 0 and 1")
-    
+        if self.params.get('n_crossover') is not None:
+            if not (0 <= self.params['n_crossover'] <= self.dim - 1):
+                raise ValueError(f"Number of crossover splits must be between 0 and {self.dim - 1}.")
+
+        if not (0 <= self.params['mutation_rate'] <= 1):
+            raise ValueError("Mutation rate must be between 0 and 1 (inclusive).")
+   
     def __genome2string(self, genome: list) -> str:
         """Function to convert list of genome bit to a string of bits"""
         genomestr = ''.join(str(g) for g in genome)
@@ -86,7 +62,7 @@ class GeneticAlgorithm():
         
         return fitness
     
-    def __evaluategeneration(self, pop: list) -> list:
+    def evaluate_generation(self, pop: list) -> list:
         """Function to evaluate a population of a generation"""
         
         # Obtain a list of all fitnesses from all genomes of the population
@@ -99,17 +75,11 @@ class GeneticAlgorithm():
             
         return fitness
         
-    def __initialization(self) -> list:
-        """Function to initialize the population of the GA"""
-        pop = [self.__creategenome() for _ in range(self.pop_size)]
-        
-        return pop
-        
     def __selection(self, pop: list, fitness: list) -> list:
         """Function to perform random selection or roulette selection"""   
         
         # Check if roulette wheel should be performed
-        if self.S == 'roulette wheel':
+        if self.params['selection_proportion'] == 'roulette wheel':
             selection = self.__roulettewheel(pop=pop, fitness=fitness)
             
         # Otherwise perform random selection
@@ -123,9 +93,9 @@ class GeneticAlgorithm():
         
         # List of selected individuals and loop until pop_size number of individuals are selected
         selected_individuals = []
-        for _ in range(self.pop_size):
+        for _ in range(self.params['population_size']):
             # Randomly select index of a genome in the population and add the genome to the list
-            idx = choice(np.arange(0, self.pop_size))
+            idx = choice(np.arange(0, self.params['population_size']))
             selected_individuals.append(pop[idx])
             
         return selected_individuals        
@@ -140,7 +110,7 @@ class GeneticAlgorithm():
         
         # List of selected individuals and loop until pop_size number of individuals are selected
         selected_individuals = []
-        for _ in range(self.pop_size):
+        for _ in range(self.params['population_size']):
             # Spin the roulette, select index of a genome in the population and add the genome to the list
             spin = uniform(0,1)
             selected_index = 0
@@ -154,7 +124,7 @@ class GeneticAlgorithm():
         """Function to perform n-point crossover"""
         
         # Select the indices where the genomes need to split
-        splits = choice(np.arange(1, self.dim), size=self.N, replace=False)
+        splits = choice(np.arange(1, self.dim), size=self.params['n_crossover'], replace=False)
         splits.sort()
         
         # Split the genome and flip the parts of the parents
@@ -177,11 +147,11 @@ class GeneticAlgorithm():
                 
         return genome_A, genome_B
 
-    def __mutation(self, genome: list) -> list:
+    def mutate(self, genome: list) -> list:
         """Function to perform bit-wise mutation"""      
         # Loop over all bits of the two genomes and flip bit to its opposite based on uniform distribution   
         for idx in range(self.dim):
-            if uniform(0,1) < self.Pm:
+            if uniform(0,1) < self.params['mutation_rate']:
                 genome[idx] = np.abs(genome[idx]-1)
                 
         return genome
@@ -190,47 +160,42 @@ class GeneticAlgorithm():
         """Function to perform all operators of the GA, this includes the stagnation emergency case"""
                 
         # EMERGENCY CASE WHEN STAGNATION
-        if (self.cached > self.pop_size*3) and (self.Pm == 0):
+        if (self.cached > self.params['population_size']*3) and (self.params['mutation_rate'] == 0):
             self.cached = 0
-            self.Pm = 0.1
+            self.params['mutation_rate'] = 0.1
             for idx, genome in enumerate(pop):
-                self.__mutation(genome=genome)
-            self.Pm = 0
+                self.mutate(genome=genome)
+            self.params['mutation_rate'] = 0
         
         # SELECTION
         pop = self.__selection(pop=pop, fitness=fitness)
         
         # CROSSOVER
-        if self.Pc > 0:
-            if self.N > 0:
-                for idx in range(int(self.pop_size/2)):
-                    if uniform(0,1) < self.Pc:
+        if self.params['crossover_rate']  > 0:
+            if self.params['n_crossover'] > 0:
+                for idx in range(int(self.params['population_size']/2)):
+                    if uniform(0,1) < self.params['crossover_rate'] :
                         pop[2*idx], pop[2*idx+1] = self.__ncrossover(genome_A=pop[2*idx], genome_B=pop[2*idx+1])
             else:
-                for idx in range(int(self.pop_size/2)):
-                    if uniform(0,1) < self.Pc:
+                for idx in range(int(self.params['population_size']/2)):
+                    if uniform(0,1) < self.params['crossover_rate'] :
                         pop[2*idx], pop[2*idx+1] = self.__unicrossover(genome_A=pop[2*idx], genome_B=pop[2*idx+1])
         
         # MUTATION
-        if self.Pm > 0:
+        if self.params['mutation_rate'] > 0:
             for idx, genome in enumerate(pop):
-                pop[idx] = self.__mutation(genome=genome)
+                pop[idx] = self.mutate(genome=genome)
         
         # EVALUATION
-        fitness = self.__evaluategeneration(pop)
+        fitness = self.evaluate_generation(pop)
 
         return pop, fitness
 
     def main(self):
         """Function to perform training of the Genetic Algorithm"""
-        
-        # Check if tuneable parameters are set
-        if self.params == False:
-            raise InterruptedError("Please first set the parameters for the model with class.setparameters()!")
-        
         # initialize population and determine its fitness
-        pop = self.__initialization()
-        fitness = self.__evaluategeneration(pop)
+        pop = [self.__creategenome() for _ in range(self.params['population_size'])]
+        fitness = self.evaluate_generation(pop)
         
         # Generate new generations until budget is met
         gen = 1
