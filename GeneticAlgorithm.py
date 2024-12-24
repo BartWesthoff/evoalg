@@ -1,204 +1,60 @@
 import numpy as np
-from numpy.random import choice, uniform
 
-class GeneticAlgorithm():
-    """Class for a Genetic Algorithm and all its functionalities"""
-    
-    def __init__(self, problem, budget,population_size, selection_prop, crossover_rate, n_crossover, mutation_rate):
-        """Initialize all fixed parameters for the created GA"""
-        # Fixed Parameters
-        self.problem = problem  # Problem to solve
-        self.budget = budget    # The fixed budget, maximum number of evaluations of a individual
-        self.dim = problem.meta_data.n_variables    # Dimension of bit strings
-        self.cache = {}         # Cache dictionary that keeps track of fitness scores of already evaluated genomes
-        self.cached = 0         # Integer that keeps count of the consecutive times the evaluation used the cache 
-        self.params = {'population_size': population_size, 'selection_proportion': selection_prop, 
-                       'crossover_rate': crossover_rate, 'n_crossover': n_crossover, 'mutation_rate': mutation_rate}
-        self.best_fitness = 0   # Keep track of the best fitness off all generations
-        self.best_genome = None # Keep track of the genome with the best fitness off all generations
-        if self.params['population_size'] % 2 != 0:
-            raise ValueError("Population size must be an even number.")
+class GeneticAlgorithm:
+    def __init__(self, problem, pop_size, mutation_rate, crossover_rate, tournament_size, run_budget):
+        self.problem = problem
+        self.pop_size = pop_size
+        self.mutation_rate = mutation_rate
+        self.crossover_rate = crossover_rate
+        self.tournament_size = tournament_size
+        self.run_budget = run_budget
+        self.dimension = problem.meta_data.n_variables
+        self.population = np.random.randint(0, 2, size=(pop_size, self.dimension))
+        self.pop_f = np.array([self.problem(ind) for ind in self.population])
+        self.f_opt = -np.inf
+        self.num_evals = len(self.pop_f)
 
-        if self.params['selection_proportion'] not in {'random selection', 'roulette wheel'}:
-            raise ValueError("Selection proportion must be 'random selection' or 'roulette wheel'.")
+    def mating_selection(self):
+        selected = np.zeros_like(self.population)
+        for i in range(self.pop_size):
+            indices = np.random.choice(self.pop_size, self.tournament_size, replace=False)
+            best_idx = indices[np.argmax(self.pop_f[indices])]
+            selected[i] = self.population[best_idx]
+        return selected
 
-        if not (0 <= self.params['crossover_rate'] <= 1):
-            raise ValueError("Crossover rate must be between 0 and 1 (inclusive).")
+    def uniform_crossover(self, p1, p2):
+        mask = np.random.rand(self.dimension) < 0.5
+        offspring1 = np.where(mask, p1, p2)
+        offspring2 = np.where(mask, p2, p1)
+        return offspring1, offspring2
 
-        if self.params.get('n_crossover') is not None:
-            if not (0 <= self.params['n_crossover'] <= self.dim - 1):
-                raise ValueError(f"Number of crossover splits must be between 0 and {self.dim - 1}.")
+    def mutation(self, population):
+        mutation_mask = np.random.rand(*population.shape) < self.mutation_rate
+        population ^= mutation_mask  # Apply mutation using bitwise XOR
+        return population
 
-        if not (0 <= self.params['mutation_rate'] <= 1):
-            raise ValueError("Mutation rate must be between 0 and 1 (inclusive).")
-   
-    def __genome2string(self, genome: list) -> str:
-        """Function to convert list of genome bit to a string of bits"""
-        genomestr = ''.join(str(g) for g in genome)
-        
-        return genomestr
-    
-    def __creategenome(self) -> list:
-        """Function to create genomes as a list of 0s and/or 1s"""
-        genome = [choice([0, 1]) for _ in range(self.dim)]
-        
-        return genome
-    
-    def __evaluategenome(self, genome: list) -> float:
-        """Function to evaluate a genome with the caching capability"""
-        # Convert genome to string
-        genomestr = self.__genome2string(genome)
-        
-        # Check if genome was already in cache, if so fetch its fitness
-        if genomestr in self.cache:
-            fitness = self.cache[genomestr]
-            self.cached += 1
-            
-        # If not, add to cache and calculate fitness
-        else:
-            fitness = self.problem(genome)
-            self.cache[genomestr] = fitness
-            self.cached = 0
-        
-        return fitness
-    
-    def evaluate_generation(self, pop: list) -> list:
-        """Function to evaluate a population of a generation"""
-        
-        # Obtain a list of all fitnesses from all genomes of the population
-        fitness = [self.__evaluategenome(genome) for genome in pop]
-        
-        # Check if new genome is obtained with the best fitness
-        if max(fitness) > self.best_fitness:
-            self.best_fitness = max(fitness)
-            self.best_genome = pop[fitness.index(max(fitness))]
-            
-        return fitness
-        
-    def __selection(self, pop: list, fitness: list) -> list:
-        """Function to perform random selection or roulette selection"""   
-        
-        # Check if roulette wheel should be performed
-        if self.params['selection_proportion'] == 'roulette wheel':
-            selection = self.__roulettewheel(pop=pop, fitness=fitness)
-            
-        # Otherwise perform random selection
-        else:
-            selection = self.__randomselection(pop=pop)
-            
-        return selection
-            
-    def __randomselection(self, pop: list) -> list:
-        """Function to perform random selection"""
-        
-        # List of selected individuals and loop until pop_size number of individuals are selected
-        selected_individuals = []
-        for _ in range(self.params['population_size']):
-            # Randomly select index of a genome in the population and add the genome to the list
-            idx = choice(np.arange(0, self.params['population_size']))
-            selected_individuals.append(pop[idx])
-            
-        return selected_individuals        
-        
-    def __roulettewheel(self, pop: list, fitness: list) -> list:
-        """Function to perform roulette wheel selection"""            
-        
-        # Calculate the cumulative propabilities for the roulette with the proportional fitnesses for each genome
-        total_fitness = sum(fitness)
-        proportional_fitness = [fit / total_fitness for fit in fitness]
-        roulette_wheel = list(np.cumsum(proportional_fitness))
-        
-        # List of selected individuals and loop until pop_size number of individuals are selected
-        selected_individuals = []
-        for _ in range(self.params['population_size']):
-            # Spin the roulette, select index of a genome in the population and add the genome to the list
-            spin = uniform(0,1)
-            selected_index = 0
-            while roulette_wheel[selected_index] < spin:
-                selected_index += 1
-            selected_individuals.append(pop[selected_index])
-        
-        return selected_individuals
+    def run(self):
+        while self.num_evals < self.run_budget:
+            best_parents = self.mating_selection()
+            offspring = np.empty_like(self.population)
 
-    def __ncrossover(self, genome_A: list, genome_B: list) -> tuple:
-        """Function to perform n-point crossover"""
-        
-        # Select the indices where the genomes need to split
-        splits = choice(np.arange(1, self.dim), size=self.params['n_crossover'], replace=False)
-        splits.sort()
-        
-        # Split the genome and flip the parts of the parents
-        for idx in splits:
-            A=genome_A
-            genome_A = genome_A[:idx] + genome_B[idx:]
-            genome_B = genome_B[:idx] + A[idx:]
-            
-        return genome_A, genome_B
-    
-    def __unicrossover(self, genome_A: list, genome_B: list) -> tuple:
-        """Function to perform uniform crossover"""    
-        
-        # Loop over all bits of the two genomes and flip the bits of the parents based on uniform distribution 
-        for idx in range(self.dim):
-            if uniform(0,1) > 0.5:
-                A=genome_A[idx]
-                genome_A[idx] = genome_B[idx]
-                genome_B[idx] = A
-                
-        return genome_A, genome_B
+            for i in range(0, self.pop_size, 2):
+                if i + 1 < self.pop_size and np.random.rand() < self.crossover_rate:
+                    offspring[i], offspring[i + 1] = self.uniform_crossover(
+                        best_parents[i], best_parents[i + 1]
+                    )
+                else:
+                    offspring[i] = best_parents[i]
+                    if i + 1 < self.pop_size:
+                        offspring[i + 1] = best_parents[i + 1]
 
-    def mutate(self, genome: list) -> list:
-        """Function to perform bit-wise mutation"""      
-        # Loop over all bits of the two genomes and flip bit to its opposite based on uniform distribution   
-        for idx in range(self.dim):
-            if uniform(0,1) < self.params['mutation_rate']:
-                genome[idx] = np.abs(genome[idx]-1)
-                
-        return genome
-    
-    def __newgeneration(self, pop: list, fitness: list) -> list:
-        """Function to perform all operators of the GA, this includes the stagnation emergency case"""
-                
-        # EMERGENCY CASE WHEN STAGNATION
-        if (self.cached > self.params['population_size']*3) and (self.params['mutation_rate'] == 0):
-            self.cached = 0
-            self.params['mutation_rate'] = 0.1
-            for idx, genome in enumerate(pop):
-                self.mutate(genome=genome)
-            self.params['mutation_rate'] = 0
-        
-        # SELECTION
-        pop = self.__selection(pop=pop, fitness=fitness)
-        
-        # CROSSOVER
-        if self.params['crossover_rate']  > 0:
-            if self.params['n_crossover'] > 0:
-                for idx in range(int(self.params['population_size']/2)):
-                    if uniform(0,1) < self.params['crossover_rate'] :
-                        pop[2*idx], pop[2*idx+1] = self.__ncrossover(genome_A=pop[2*idx], genome_B=pop[2*idx+1])
-            else:
-                for idx in range(int(self.params['population_size']/2)):
-                    if uniform(0,1) < self.params['crossover_rate'] :
-                        pop[2*idx], pop[2*idx+1] = self.__unicrossover(genome_A=pop[2*idx], genome_B=pop[2*idx+1])
-        
-        # MUTATION
-        if self.params['mutation_rate'] > 0:
-            for idx, genome in enumerate(pop):
-                pop[idx] = self.mutate(genome=genome)
-        
-        # EVALUATION
-        fitness = self.evaluate_generation(pop)
+            offspring = self.mutation(offspring)
 
-        return pop, fitness
+            offspring_f = np.array([self.problem(ind) for ind in offspring])
+            self.f_opt = max(self.f_opt, offspring_f.max())
+            self.num_evals += len(offspring_f)
 
-    def main(self):
-        """Function to perform training of the Genetic Algorithm"""
-        # initialize population and determine its fitness
-        pop = [self.__creategenome() for _ in range(self.params['population_size'])]
-        fitness = self.evaluate_generation(pop)
-        
-        # Generate new generations until budget is met
-        gen = 1
-        while self.problem.state.evaluations < self.budget:
-            pop, fitness = self.__newgeneration(pop, fitness)     
-            gen += 1
+            self.population = offspring
+            self.pop_f = offspring_f
+
+        return self.f_opt
